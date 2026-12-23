@@ -625,6 +625,16 @@
     color: var(--ink);
   }
 
+  /* Keep the tutorial above the title screen, including on short displays. */
+  #tutModal {
+    z-index: 76;
+  }
+  #tutModal .modal-card {
+    max-height: 100%;
+    overflow-y: auto;
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
   .tut-list {
     text-align: left;
     margin: 10px 0 14px;
@@ -1103,8 +1113,8 @@
     </div>
 
     <!-- Tutorial Modal -->
-    <div class="modal-backdrop" id="tutModal">
-      <div class="modal-card">
+    <div class="modal-backdrop" id="tutModal" role="dialog" aria-modal="true" aria-label="新手教學">
+      <div class="modal-card" tabindex="-1">
         <div class="modal-kicker gold">新手教學</div>
         <h2 class="modal-title">怎麼把推車推準？</h2>
         <div class="tut-list">
@@ -3325,12 +3335,23 @@
 
   startBtn.addEventListener("click", startNewGame);
   openTutBtn.addEventListener("click", () => {
-    ensureAudio();
+    startModal.inert = true;
     tutModal.classList.add("active");
+    const card = tutModal.querySelector(".modal-card");
+    card.scrollTop = 0;
+    card.focus({preventScroll:true});
   });
-  closeTutBtn.addEventListener("click", () => tutModal.classList.remove("active"));
-  tutStartBtn.addEventListener("click", () => {
+  function closeTutorial() {
     tutModal.classList.remove("active");
+    startModal.inert = false;
+    openTutBtn.focus({preventScroll:true});
+  }
+  closeTutBtn.addEventListener("click", closeTutorial);
+  tutModal.addEventListener("keydown", e => {
+    if (e.key === "Escape") closeTutorial();
+  });
+  tutStartBtn.addEventListener("click", () => {
+    closeTutorial();
     startNewGame();
   });
   retryBtn.addEventListener("click", startNewGame);
