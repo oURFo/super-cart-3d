@@ -2170,92 +2170,141 @@
   let bayMeshes = [];
   const distMarkerMeshes = [];
 
-  // Funny 3D Hypermarket Shoppers that jump out & cheer on Stage Clear!
-  const SHIRT_COLORS = [0xff5252, 0x2979ff, 0x00bfa5, 0xffab00, 0xab47bc, 0x66bb6a];
-  const PANTS_COLORS = [0x37474f, 0x455a64, 0x5d4037, 0x263238];
-  const SKIN_COLORS  = [0xf5cfa0, 0xe8be90, 0xf2c9a5];
 
-  function createShopper3D(idx) {
-    const g = new THREE.Group();
-    const shirt = new THREE.MeshStandardMaterial({ color: SHIRT_COLORS[idx % SHIRT_COLORS.length], roughness: 0.65 });
-    const pants = new THREE.MeshStandardMaterial({ color: PANTS_COLORS[idx % PANTS_COLORS.length], roughness: 0.78 });
-    const skin  = new THREE.MeshStandardMaterial({ color: SKIN_COLORS[idx % SKIN_COLORS.length], roughness: 0.62 });
-
-    // Legs
-    for (const sx of [-0.11, 0.11]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.56, 8), pants);
-      leg.position.set(sx, 0.28, 0);
-      leg.castShadow = true;
-      g.add(leg);
+  // Cache one vertex-coloured mesh per rigid part of each outfit.
+  const wardrobe = new Map();
+  const cloth = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86});
+  cloth.onBeforeCompile = shader => {
+    shader.fragmentShader=shader.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb += diffuseColor.rgb * 0.27;\n#include <tonemapping_fragment>");
+  };
+  const tunic=new THREE.CylinderGeometry(.97,1,2,16).toNonIndexed();
+  const oval = new THREE.SphereGeometry(1,12,9).toNonIndexed();
+  const block = new THREE.BoxGeometry(2,2,2).toNonIndexed();
+  function outfit(n, happy) {
+    const key = n + (happy ? 12 : 0);
+    if(wardrobe.has(key)) return wardrobe.get(key);
+    const coat=[0xab4936,0x376879,0xd89743,0x455579,0x608875,0xbe7372,0xe0d3b9,0x654468,0x4874a4,0x556043,0xbc6439,0x338781][n];
+    const denim=[0x263753,0x403b45,0x31496a,0x896f57,0x263539][n%5];
+    const skin=[0xf3ba90,0xd89366,0xffc79e,0xbd7955,0xe7ab81][n%5];
+    const hair=[0x271f22,0x51332c,0x231f2b,0x85503a,0x403237,0x756b67][n%6];
+    const white=0xf5eee0, ink=0x211d27;
+    let pos=[],norm=[],rgb=[];
+    function part(color,x,y,z,w,h,d,angle=0,geo=oval){
+      const g=geo.clone().scale(w,h,d).rotateZ(angle).translate(x,y,z);
+      pos.push(...g.attributes.position.array);
+      norm.push(...g.attributes.normal.array);
+      const c=new THREE.Color(color);
+      for(let i=0;i<g.attributes.position.count;i++)rgb.push(c.r,c.g,c.b);
     }
-    // Torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.24), shirt);
-    torso.position.y = 0.80;
-    torso.castShadow = true;
-    g.add(torso);
-    // Head + cheerful face texture facing forward (+Z)
-    function makeFaceTex() {
-      const c = document.createElement("canvas"); c.width = 128; c.height = 128;
-      const gx = c.getContext("2d");
-      gx.fillStyle = "#f2c9a5"; gx.fillRect(0, 0, 128, 128);
-      // Rosy cheeks
-      gx.fillStyle = "rgba(255, 110, 110, 0.45)";
-      gx.beginPath(); gx.arc(36, 74, 11, 0, Math.PI * 2); gx.fill();
-      gx.beginPath(); gx.arc(92, 74, 11, 0, Math.PI * 2); gx.fill();
-      // Happy squinted eyes (^ ^)
-      gx.strokeStyle = "#222"; gx.lineWidth = 6; gx.lineCap = "round";
-      gx.beginPath(); gx.arc(42, 58, 10, Math.PI * 1.1, Math.PI * 1.9); gx.stroke();
-      gx.beginPath(); gx.arc(86, 58, 10, Math.PI * 1.1, Math.PI * 1.9); gx.stroke();
-      // Big laughing mouth
-      gx.fillStyle = "#c62828";
-      gx.beginPath(); gx.arc(64, 80, 16, 0, Math.PI); gx.fill();
-      gx.fillStyle = "#fff"; gx.fillRect(50, 80, 28, 5);
-      return new THREE.CanvasTexture(c);
+    function bake(){
+      const geo=new THREE.BufferGeometry();
+      for(const [name,arr] of [['position',pos],['normal',norm],['color',rgb]])
+        geo.setAttribute(name,new THREE.Float32BufferAttribute(arr,3));
+      pos=[];norm=[];rgb=[];
+      return geo;
     }
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), skin);
-    head.position.y = 1.28;
-    head.castShadow = true;
-    g.add(head);
-
-    const facePlane = new THREE.Mesh(new THREE.CircleGeometry(0.135, 14), new THREE.MeshBasicMaterial({ map: makeFaceTex() }));
-    facePlane.position.set(0, 1.27, 0.145);
-    g.add(facePlane);
-
-    // Hypermarket plastic grocery bag hanging off side hip
-    const bag = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.22, 0.10),
-      new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? 0xf5f5f5 : 0xffe082, roughness: 0.65 })
-    );
-    bag.position.set(0.24, 0.44, 0.08);
-    g.add(bag);
-    // Hair cap
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      new THREE.MeshStandardMaterial({ color: 0x262626, roughness: 0.8 })
-    );
-    hair.position.y = 1.30;
-    g.add(hair);
-
-    // Waving Arms (pivoted at shoulders)
-    const arms = [];
-    for (const sx of [-1, 1]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx * 0.25, 1.00, 0);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.44, 8), shirt);
-      arm.position.y = 0.18;
-      pivot.add(arm);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skin);
-      hand.position.y = 0.42;
-      pivot.add(hand);
-      pivot.rotation.z = sx * -0.45;
-      g.add(pivot);
-      arms.push(pivot);
+    for(const s of [-1,1]){
+      const z=s*.048;
+      part(denim,s*.104,.47,z*.5,.092,.348,.103,s*.052,tunic);
+      part(denim,s*.12,.203,z,.073,.13,.082);
+      part(ink,s*.12,.085,z+.035,.09,.076,.15);
+      part(white,s*.12,.035,z+.04,.094,.034,.154);
     }
-
-    g.userData.arms = arms;
-    g.userData.phase = Math.random() * Math.PI * 2;
-    g.userData.phrase = CHEER_PHRASES[(idx + Math.floor(Math.random() * CHEER_PHRASES.length)) % CHEER_PHRASES.length];
+    part(denim,0,.817,0,.195,.152,.13);
+    const legs=bake();
+    part(coat,0,.13,0,.208,.273,.145,0,tunic);
+    part(coat,0,.388,0,.239,.152,.137);
+    part(skin,0,.531,0,.081,.108,.079);
+    part(white,0,.504,.026,.098,.022,.09);
+    if(n%3===0){
+      part(white,0,.25,.14,.064,.222,.009,0,block);
+      for(const s of [-1,1])part(coat,s*.104,.235,.109,.069,.259,.053);
+    }else if(n%3===1){
+      part(0xe5c497,0,.304,.14,.155,.029,.012,0,block);
+    }else{
+      part(ink,0,.263,.147,.018,.241,.012,-.65,block);
+      part(0x735043,-.119,.075,.149,.105,.074,.048,0,block);
+      part(0xb98b60,-.119,.104,.199,.103,.006,.003,0,block);
+    }
+    const body=bake();
+    part(skin,0,0,0,.151,.19,.153);
+    part(skin,0,-.037,.15,.016,.019,.015);
+    for(const s of [-1,1]){
+      part(skin,s*.15,-.019,0,.025,.04,.029);
+      part(ink,s*.055,.002,.142,.012,happy?.011:.016,.009);
+      part(hair,s*.055,.041,.14,.03,.006,.008,s*.08);
+      part(0x672d28,s*.019,-.078,.14,.023,.008,.007,s*(happy?.38:.10));
+      if(n%4===1){
+        part(ink,s*.056,.002,.153,.05,.035,.008);
+        part(0x485367,s*.056,.002,.157,.043,.028,.006);
+        part(ink,0,0,.155,.015,.005,.005);
+      }
+    }
+    part(hair,0,.057,-.049,.165,.161,.143);
+    part(hair,0,.132,.024,.17,.097,.148);
+    part(hair,n%2?.054:-.054,.113,.104,.111,.046,.059,n%2?-.36:.36);
+    if(n%4===0){
+      part(coat,0,.156,0,.176,.108,.175);
+      part(coat,0,.107,.15,.157,.018,.117);
+    }else if(n%4===2){
+      part(hair,0,-.048,-.103,.183,.223,.113);
+    }else if(n%4===3)part(hair,0,.177,-.122,.099,.096,.099);
+    const head=bake();
+    part(coat,0,-.127,0,.079,.189,.082);
+    const sleeve=bake();
+    part(skin,0,-.122,0,.052,.159,.056);
+    part(skin,0,-.272,0,.059,.078,.049);
+    const fore=bake();
+    const kit={legs,body,head,sleeve,fore};
+    wardrobe.set(key,kit);
+    return kit;
+  }
+  function createShopper3D(idx,happy=false){
+    const g=new THREE.Group(), kit=outfit(idx%12,happy);
+    function attach(parent,geo,x,y){
+      const m=new THREE.Mesh(geo,cloth);
+      m.position.set(x,y,0);parent.add(m);return m;
+    }
+    attach(g,kit.legs,0,0).castShadow=true;
+    const body=attach(g,kit.body,0,.87);
+    body.castShadow=true;
+    const head=attach(body,kit.head,0,.715);
+    const arms=[-1,1].map(s=>{
+      const upper=attach(body,kit.sleeve,s*.207,.405);
+      const lower=attach(upper,kit.fore,0,-.267);
+      return {s,upper,lower};
+    });
+    g.scale.setScalar(.91+.025*((idx*3)%7));
+    g.userData={body,head,arms,mode:idx%4,phase:Math.random()*6.28};
     return g;
+  }
+
+  function poseShopper(sh,now,targetZ,happy){
+    const {body,head,arms,mode,phase:p}=sh.userData;
+    const t=now*(.93+.09*Math.sin(p))+p;
+    const yaw=Math.atan2(cart.x-sh.position.x,targetZ-sh.position.z);
+    sh.rotation.y=yaw+.22*Math.sin(p);
+    head.rotation.y=-.22*Math.sin(p)+.064*Math.sin(t*1.6);
+    head.rotation.x=(happy?.11:.16)+.04*Math.sin(t*(happy?5:2));
+    body.rotation.z=.055*Math.sin(p)+.026*Math.sin(t*1.4);
+    body.rotation.x=happy?-.05+.06*Math.sin(t*5):.04+.024*Math.cos(t);
+    for(const {s,upper,lower} of arms){
+      let lift=.08+.055*Math.sin(t+s),spread=.14,bend=.19,inside=0;
+      if(happy && mode%2===0){
+        // Palms meet at chest height, elbows stay outside the ribs.
+        lift=.79; spread=.06; bend=1.12;
+        inside=.68+.24*Math.cos(t*13);
+      }else if(happy && (mode===3 || s===1)){
+        lift=2.27+.19*Math.sin(t*6);spread=-.64;
+        bend=.83;inside=mode===1?.28*Math.sin(t*8):.18;
+      }else if(!happy && mode===1){
+        lift=.48;spread=.09;bend=.94;inside=.85;
+      }else if(!happy && mode===2 && s===-1){
+        lift=.38;spread=.32;bend=1.83;inside=.73;
+      }
+      upper.rotation.set(-lift,0,s*spread,'ZXY');
+      lower.rotation.set(-bend,0,-s*inside,'XYZ');
+    }
   }
 
   function clearCrowd() {
@@ -2298,11 +2347,7 @@
 
       const s3 = createShopper3D(i + stageIdx * 3);
       s3.position.set(px, 0, pz);
-      s3.lookAt(cart.x, 0.55, -cart.y);
-      // Relaxed varied casual arm angles instead of stiff robots
-      const casual = (Math.random() - 0.5) * 0.35;
-      s3.userData.arms[0].rotation.z = 2.55 + casual;
-      s3.userData.arms[1].rotation.z = -2.55 - casual;
+      poseShopper(s3,0,-cart.y,false);
       spectatorGroup.add(s3);
       spectators.push(s3);
     }
@@ -2337,16 +2382,16 @@
       const sx = Math.sin(baseAng) * radius;
       const sz = -stage.dist - 0.35 - Math.cos(baseAng) * radius * 0.85;
 
-      const s3 = createShopper3D(i);
+      const s3 = createShopper3D(i+stageIdx*3,true);
       let phrase = CHEER_PHRASES[Math.floor(Math.random() * CHEER_PHRASES.length)];
       while (used.has(phrase) && used.size < CHEER_PHRASES.length) {
         phrase = CHEER_PHRASES[Math.floor(Math.random() * CHEER_PHRASES.length)];
       }
       used.add(phrase);
       s3.userData.phrase = phrase;
-      s3.userData.showBubble = i < 7; // cap simultaneous bubbles so view stays readable on big crowds!
-      s3.position.set(sx, -1.6 - ring * 0.25, sz);
-      s3.lookAt(0, 0.5, -stage.dist - 0.45);
+      s3.userData.showBubble = i < 3; // cap simultaneous bubbles so view stays readable on big crowds!
+      s3.position.set(sx,0,sz);
+      poseShopper(s3,0,-stage.dist-.3,true);
       crowdGroup.add(s3);
       crowdShoppers.push(s3);
     }
@@ -2891,27 +2936,12 @@
     if (spectators.length > 0 && (phase === "aim" || phase === "cutin" || phase === "roll" || phase === "bounce")) {
       const now = performance.now() * 0.001;
       spectators.forEach((sh) => {
-        sh.lookAt(cart.x, 0.55, -cart.y);
-        sh.position.y = Math.max(0, Math.sin(now * 2.1 + sh.userData.phase)) * 0.03;
+        poseShopper(sh,now,-cart.y,false);
       });
     }
-
-    // Animate cheering crowd jumping & waving arms
-    if (crowdShoppers.length > 0) {
-      const now = performance.now() * 0.001;
-      crowdShoppers.forEach((sh) => {
-        const popTarget = 0;
-        const jump = Math.max(0, Math.sin(now * 6.5 + sh.userData.phase)) * 0.34;
-        if (sh.position.y < -0.02) {
-          sh.position.y = Math.min(0, sh.position.y + dt * 5.2);
-        } else {
-          sh.position.y = jump;
-        }
-        sh.lookAt(cart.x, 0.55, -stage.dist - 0.3);
-        const arms = sh.userData.arms;
-        arms[0].rotation.z = 0.55 + Math.sin(now * 11 + sh.userData.phase) * 0.48;
-        arms[1].rotation.z = -0.55 - Math.sin(now * 11 + sh.userData.phase) * 0.48;
-      });
+    if(crowdShoppers.length){
+      const now=performance.now()*.001;
+      for(const sh of crowdShoppers) poseShopper(sh,now,-stage.dist-.3,true);
     }
 
     if (phase === "roll") {
